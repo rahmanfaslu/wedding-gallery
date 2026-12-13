@@ -11,28 +11,49 @@ if ($("#fan")) {
 */
 
 /* features */
-$("#fgrid").innerHTML = FEATURES.map(f => `<div class="f"><span>${f[0]}</span><b>${f[1]}</b><p>${f[2]}</p></div>`).join("");
+if ($("#fgrid")) {
+  $("#fgrid").innerHTML = FEATURES.map(f => `<div class="f"><span>${f[0]}</span><b>${f[1]}</b><p>${f[2]}</p></div>`).join("");
+}
 
 /* gallery */
-let cat = "All", shown = PAGE_SIZE;
-const counts = SAMPLES.reduce((m, s) => (m[s.cat] = (m[s.cat] || 0) + 1, m), {});
-$("#tabs").innerHTML = ["All", ...new Set(SAMPLES.map(s => s.cat))].map(c =>
-  `<button class="tab${c==="All"?" on":""}" data-c="${c}">${c} <span class="cnt">${c==="All"?SAMPLES.length:counts[c]}</span></button>`
-).join("");
-$("#tabs").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; cat = b.dataset.c; shown = PAGE_SIZE; document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t === b)); render(); };
-$("#q").oninput = () => { shown = PAGE_SIZE; render(); };
+let cat = "All", tier = "all", shown = PAGE_SIZE;
+const TIERS = [
+  {id:"all", name:"All", sub:"Any budget", match:() => true},
+  {id:"basic", name:"Basic", sub:"₹699 – ₹999", match:p => p <= 1199},
+  {id:"premium", name:"Premium", sub:"₹1,499", match:p => p === 1499},
+  {id:"signature", name:"Signature", sub:"from ₹2,000", match:p => p >= 2000}
+];
+if (grid) {
+  const counts = SAMPLES.reduce((m, s) => (m[s.cat] = (m[s.cat] || 0) + 1, m), {});
+  $("#tabs").innerHTML = ["All", ...new Set(SAMPLES.map(s => s.cat))].map(c =>
+    `<button class="tab${c==="All"?" on":""}" data-c="${c}">${c} <span class="cnt">${c==="All"?SAMPLES.length:counts[c]}</span></button>`
+  ).join("");
+  $("#tabs").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; cat = b.dataset.c; shown = PAGE_SIZE; document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t === b)); render(); };
+  $("#tiers").innerHTML = TIERS.map(t =>
+    `<button class="tier${t.id==="all"?" on":""}" data-t="${t.id}"><b>${t.name}</b><small>${t.sub}</small></button>`
+  ).join("");
+  $("#tiers").onclick = e => { const b = e.target.closest(".tier"); if (!b) return; tier = b.dataset.t; shown = PAGE_SIZE; document.querySelectorAll(".tier").forEach(t => t.classList.toggle("on", t === b)); render(); };
+  $("#q").oninput = () => { shown = PAGE_SIZE; render(); };
+}
 
 /* load the live invitation inside the phone, scaled like a 390px-wide phone */
 function fit(screen) {
-  const f = screen.querySelector("iframe"); if (!f) return;
+  const f = screen.querySelector("iframe"); if (!f || !screen.clientWidth) return;
   const k = screen.clientWidth / 390;
   f.style.width = "390px"; f.style.height = screen.clientHeight / k + "px"; f.style.transform = `scale(${k})`;
 }
+function mountIframe(screen) {
+  if (!screen || !screen.dataset.url || screen.querySelector("iframe")) return;
+  const f = document.createElement("iframe");
+  f.title = "Live preview";
+  f.src = screen.dataset.url;
+  screen.append(f);
+  fit(screen);
+  requestAnimationFrame(() => fit(screen));
+}
 function goLive(btn) {
   const screen = btn.closest(".screen");
-  const f = document.createElement("iframe");
-  f.title = "Live invitation preview"; f.src = screen.dataset.url;
-  screen.append(f); fit(screen);
+  mountIframe(screen);
   const openLink = document.createElement("a");
   openLink.className = "open";
   openLink.href = screen.dataset.url;
@@ -42,22 +63,27 @@ function goLive(btn) {
   btn.replaceWith(openLink);
 }
 addEventListener("resize", () => document.querySelectorAll(".screen").forEach(fit));
+addEventListener("load", () => document.querySelectorAll(".screen").forEach(fit));
 const mq = matchMedia("(max-width:820px)");
 const newTab = s => (s.mode || MODE) === "newtab" || ((s.mode || MODE) === "auto" && mq.matches);
-mq.addEventListener("change", () => render());
-grid.onclick = e => {
-  const b = e.target.closest(".live"); if (!b) return;
-  const url = b.closest(".screen").dataset.url;
-  newTab({mode: b.dataset.mode}) ? window.open(url, "_blank", "noopener") : goLive(b);
-};
+mq.addEventListener("change", () => { if (grid) render(); document.querySelectorAll(".screen").forEach(fit); });
+if (grid) {
+  grid.onclick = e => {
+    const b = e.target.closest(".live"); if (!b) return;
+    const url = b.closest(".screen").dataset.url;
+    newTab({mode: b.dataset.mode}) ? window.open(url, "_blank", "noopener") : goLive(b);
+  };
+}
 
 function render() {
   const q = $("#q").value.trim().toLowerCase();
-  const list = SAMPLES.filter(s => (cat === "All" || s.cat === cat) && (s.bride + s.groom).toLowerCase().includes(q));
+  const tierFn = (TIERS.find(t => t.id === tier) || TIERS[0]).match;
+  const list = SAMPLES.filter(s => (cat === "All" || s.cat === cat) && tierFn(s.price || DEFAULT_PRICE) && (s.bride + s.groom).toLowerCase().includes(q));
   const visible = list.slice(0, shown);
   grid.innerHTML = visible.length ? visible.map(s => {
     const label = s.bride && s.groom ? `${s.bride} &amp; ${s.groom}` : (s.bride || s.groom);
     const waLabel = s.bride && s.groom ? `${s.bride} & ${s.groom}` : (s.bride || s.groom);
+    const priceStr = `₹${(s.price || DEFAULT_PRICE).toLocaleString("en-IN")}`;
     return `
   <article class="card">
     <div class="phone"><div class="screen" data-url="${s.url}">
@@ -68,9 +94,9 @@ function render() {
     </div></div>
     <div class="meta">
       <div><div class="names">${s.bride && s.groom ? `${s.bride} <span>&amp;</span> ${s.groom}` : (s.bride || s.groom)}</div><div class="cat">${s.cat}</div></div>
-      <!-- <div class="price">₹${s.price.toLocaleString("en-IN")}</div> -->
+      <div class="price">${priceStr}</div>
     </div>
-    <a class="wa" target="_blank" rel="noopener" href="${wa(`Hi! I like the ${waLabel} (${s.cat}) invitation. I'd like something similar.`)}">💬 Order on WhatsApp</a>
+    <a class="wa" target="_blank" rel="noopener" href="${wa(`Hi! I like the ${waLabel} (${s.cat} - ${priceStr}) invitation. I'd like something similar.`)}">💬 Order on WhatsApp</a>
   </article>`;
   }).join("") : `<div class="empty">No samples match. Try another category or name.</div>`;
   const more = $("#more");
@@ -78,6 +104,25 @@ function render() {
   more.style.display = rest > 0 ? "inline-flex" : "none";
   more.textContent = rest > 0 ? `Show more (${rest})` : "Show more";
 }
-$("#more").onclick = () => { shown += PAGE_SIZE; render(); };
+if (grid) {
+  $("#more").onclick = () => { shown += PAGE_SIZE; render(); };
+  render();
+}
 addEventListener("scroll", () => $(".nav").classList.toggle("s", scrollY > 10), {passive:true});
-render();
+
+/* wedding album page: auto-load live previews when album page opens */
+const albumScreens = document.querySelectorAll("[data-album-live]");
+if (albumScreens.length) {
+  albumScreens.forEach(screen => {
+    mountIframe(screen);
+    if (!screen.querySelector(".open")) {
+      const openLink = document.createElement("a");
+      openLink.className = "open";
+      openLink.href = screen.dataset.url;
+      openLink.target = "_blank";
+      openLink.rel = "noopener";
+      openLink.textContent = "Show in new tab ↗";
+      screen.append(openLink);
+    }
+  });
+}
