@@ -14,10 +14,13 @@ if ($("#fan")) {
 $("#fgrid").innerHTML = FEATURES.map(f => `<div class="f"><span>${f[0]}</span><b>${f[1]}</b><p>${f[2]}</p></div>`).join("");
 
 /* gallery */
-let cat = "All";
-$("#tabs").innerHTML = ["All", ...new Set(SAMPLES.map(s => s.cat))].map(c => `<button class="tab${c==="All"?" on":""}" data-c="${c}">${c}</button>`).join("");
-$("#tabs").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; cat = b.dataset.c; document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t === b)); render(); };
-$("#q").oninput = render;
+let cat = "All", shown = PAGE_SIZE;
+const counts = SAMPLES.reduce((m, s) => (m[s.cat] = (m[s.cat] || 0) + 1, m), {});
+$("#tabs").innerHTML = ["All", ...new Set(SAMPLES.map(s => s.cat))].map(c =>
+  `<button class="tab${c==="All"?" on":""}" data-c="${c}">${c} <span class="cnt">${c==="All"?SAMPLES.length:counts[c]}</span></button>`
+).join("");
+$("#tabs").onclick = e => { const b = e.target.closest(".tab"); if (!b) return; cat = b.dataset.c; shown = PAGE_SIZE; document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t === b)); render(); };
+$("#q").oninput = () => { shown = PAGE_SIZE; render(); };
 
 /* load the live invitation inside the phone, scaled like a 390px-wide phone */
 function fit(screen) {
@@ -28,7 +31,7 @@ function fit(screen) {
 function goLive(btn) {
   const screen = btn.closest(".screen");
   const f = document.createElement("iframe");
-  f.title = "Live invitation preview"; f.allow = "autoplay"; f.src = screen.dataset.url;
+  f.title = "Live invitation preview"; f.src = screen.dataset.url;
   screen.append(f); fit(screen);
   const openLink = document.createElement("a");
   openLink.className = "open";
@@ -51,32 +54,30 @@ grid.onclick = e => {
 function render() {
   const q = $("#q").value.trim().toLowerCase();
   const list = SAMPLES.filter(s => (cat === "All" || s.cat === cat) && (s.bride + s.groom).toLowerCase().includes(q));
-  grid.innerHTML = list.length ? list.map((s, i) => `
-  <article class="card" style="animation-delay:${Math.min(i,8)*70}ms">
-    <div class="phone"><div class="screen" data-url="${s.url}" ${!s.img && s.url ? 'data-auto="1"' : ""}>
-      ${s.img ? `<img src="${s.img}" alt="${s.groom} &amp; ${s.bride}" loading="lazy">` : `<div class="fb"><small>${s.cat}</small><b>${s.bride}</b><span>&amp;</span><b>${s.groom}</b></div>`}
+  const visible = list.slice(0, shown);
+  grid.innerHTML = visible.length ? visible.map(s => {
+    const label = s.bride && s.groom ? `${s.bride} &amp; ${s.groom}` : (s.bride || s.groom);
+    const waLabel = s.bride && s.groom ? `${s.bride} & ${s.groom}` : (s.bride || s.groom);
+    return `
+  <article class="card">
+    <div class="phone"><div class="screen" data-url="${s.url}">
+      ${s.img ? `<img src="${s.img}" alt="${label}" loading="lazy" decoding="async">` : `<div class="fb"><small>${s.cat}</small>${s.bride && s.groom ? `<b>${s.bride}</b><span>&amp;</span><b>${s.groom}</b>` : `<b>${s.bride || s.groom}</b>`}</div>`}
       ${s.url ? (newTab(s)
         ? `<a class="open" href="${s.url}" target="_blank" rel="noopener">Show in new tab ↗</a>`
-        : (s.img
-          ? `<button class="live" data-mode="embed">Live preview</button>`
-          : `<a class="open" href="${s.url}" target="_blank" rel="noopener">Show in new tab ↗</a>`)) : ""}
+        : `<button class="live" data-mode="embed">Live preview</button>`) : ""}
     </div></div>
     <div class="meta">
-      <div><div class="names">${s.bride} <span>&amp;</span> ${s.groom}</div><div class="cat">${s.cat}</div></div>
+      <div><div class="names">${s.bride && s.groom ? `${s.bride} <span>&amp;</span> ${s.groom}` : (s.bride || s.groom)}</div><div class="cat">${s.cat}</div></div>
       <!-- <div class="price">₹${s.price.toLocaleString("en-IN")}</div> -->
     </div>
-    <a class="wa" target="_blank" rel="noopener" href="${wa(`Hi! I like the ${s.bride} & ${s.groom} (${s.cat}) invitation. I'd like something similar.`)}">💬 Order on WhatsApp</a>
-  </article>`).join("") : `<div class="empty">No samples match. Try another category or name.</div>`;
-  observeAuto();
+    <a class="wa" target="_blank" rel="noopener" href="${wa(`Hi! I like the ${waLabel} (${s.cat}) invitation. I'd like something similar.`)}">💬 Order on WhatsApp</a>
+  </article>`;
+  }).join("") : `<div class="empty">No samples match. Try another category or name.</div>`;
+  const more = $("#more");
+  const rest = list.length - visible.length;
+  more.style.display = rest > 0 ? "inline-flex" : "none";
+  more.textContent = rest > 0 ? `Show more (${rest})` : "Show more";
 }
-/* no poster image? load the site itself into the phone when it scrolls into view */
-const io = new IntersectionObserver(es => es.forEach(e => {
-  if (!e.isIntersecting) return; io.unobserve(e.target);
-  const sc = e.target, f = document.createElement("iframe");
-  f.title = "Live invitation preview"; f.loading = "lazy"; f.src = sc.dataset.url;
-  if (mq.matches) f.style.pointerEvents = "none";   /* mobile: tap opens new tab instead of trapping scroll */
-  sc.append(f); fit(sc);
-}), {rootMargin: "250px"});
-function observeAuto(){ grid.querySelectorAll(".screen[data-auto]").forEach(el => io.observe(el)); }
+$("#more").onclick = () => { shown += PAGE_SIZE; render(); };
 addEventListener("scroll", () => $(".nav").classList.toggle("s", scrollY > 10), {passive:true});
 render();
